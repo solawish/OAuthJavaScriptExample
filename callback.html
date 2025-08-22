@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>OAuth Callback</title>
+</head>
+<body>
+  <h1>處理授權中...</h1>
+  <div id="status"></div>
+
+  <script src="config.js"></script>
+  <script>
+    // 等待 DOM 和配置檔案載入完成
+    document.addEventListener('DOMContentLoaded', function() {
+      // 確保 OAUTH_CONFIG 已經載入
+      if (typeof OAUTH_CONFIG === 'undefined') {
+        console.error('OAUTH_CONFIG 未定義，請檢查 config.js 是否正確載入');
+        return;
+      }
+      
+      // ======== OAuth Configuration ========
+      // 從統一的配置檔案中獲取參數
+      const clientId = OAUTH_CONFIG.clientId;
+      const server = OAUTH_CONFIG.server;
+      const redirectUri = OAUTH_CONFIG.redirectUri;
+      const tokenEndpoint = OAUTH_CONFIG.getTokenEndpoint();
+
+      // ======== Utility Functions ========
+      async function exchangeCodeForToken(code) {
+        const codeVerifier = localStorage.getItem('code_verifier');
+        if (!codeVerifier) {
+          throw new Error('No code verifier found');
+        }
+
+        const params = new URLSearchParams();
+        params.append('grant_type', 'authorization_code');
+        params.append('client_id', clientId);
+        params.append('code_verifier', codeVerifier);
+        params.append('code', code);
+        params.append('redirect_uri', redirectUri);
+
+        try {
+          const response = await fetch(tokenEndpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: params.toString(),
+          });
+
+          if (!response.ok) {
+            throw new Error('Token exchange failed');
+          }
+
+          const tokenData = await response.json();
+          // 儲存 token 到 localStorage
+          localStorage.setItem('access_token', tokenData.access_token);
+          if (tokenData.refresh_token) {
+            localStorage.setItem('refresh_token', tokenData.refresh_token);
+          }
+          return tokenData;
+        } catch (error) {
+          console.error('Error exchanging code for token:', error);
+          throw error;
+        }
+      }
+
+      // ======== Main Flow ========
+      async function handleCallback() {
+        const statusElement = document.getElementById('status');
+        const urlParams = new URLSearchParams(window.location.search);
+        const code = urlParams.get('code');
+        
+        if (!code) {
+          statusElement.textContent = '錯誤：未找到授權碼';
+          return;
+        }
+
+        try {
+          statusElement.textContent = '正在交換 token...';
+          const tokenData = await exchangeCodeForToken(code);
+          statusElement.textContent = '授權成功！正在返回主頁...';
+          
+          localStorage.setItem('access_token', tokenData.access_token);
+          if (tokenData.refresh_token) {
+            localStorage.setItem('refresh_token', tokenData.refresh_token);
+          }
+          // 清除 URL 中的授權碼
+          window.history.replaceState({}, document.title, window.location.pathname);
+          
+          // 延遲一下再跳轉，讓用戶看到成功訊息
+          setTimeout(() => {
+            window.location.href = '/';
+          }, 1500);
+        } catch (error) {
+          statusElement.textContent = '錯誤：' + error.message;
+          console.error('Failed to exchange code for token:', error);
+        }
+      }
+
+      // 頁面載入時執行
+      window.addEventListener('load', handleCallback);
+    });
+  </script>
+</body>
+</html> 
